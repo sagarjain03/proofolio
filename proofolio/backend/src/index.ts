@@ -1,6 +1,8 @@
-import "dotenv/config";
 import express from "express";
 import cors from "cors";
+import { z } from "zod";
+import { env } from "./env.js";
+import { getAuth, requireAuth } from "./auth.js";
 
 const app = express();
 app.use(cors({ origin: "http://localhost:3000" }));
@@ -10,5 +12,32 @@ app.get("/health", (_req, res) => {
   res.json({ ok: true });
 });
 
-const port = Number(process.env.PORT) || 4000;
-app.listen(port, () => console.log(`Backend on port ${port}`));
+const profileSchema = z.object({ role: z.enum(["candidate", "admin"]) });
+
+// Current user. The role always comes from the database, never from the token.
+app.get("/me", requireAuth, async (_req, res) => {
+  const { user, supabase } = getAuth(res);
+
+  // RLS: the user can only read their own profile row.
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (error) {
+    console.error("GET /me profile lookup failed:", error.message);
+    res.status(500).json({ error: "Could not load profile" });
+    return;
+  }
+
+  const profile = profileSchema.safeParse(data);
+  if (!profile.success) {
+    res.status(404).json({ error: "Profile not found" });
+    return;
+  }
+
+  res.json({ id: user.id, email: user.email, role: profile.data.role });
+});
+
+app.listen(env.PORT, () => console.log(`Backend on port ${env.PORT}`));

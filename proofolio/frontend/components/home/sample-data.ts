@@ -18,8 +18,8 @@ export const STATUS_LABEL: Record<ProofStatus, string> = {
 };
 
 export const SAMPLE_CANDIDATE = {
-  name: "Aarav Mehta",
-  role: "Full-stack developer",
+  name: "Sagar Jain",
+  role: "Full-stack and AI developer",
   // All skills listed on the resume; only those in SAMPLE_CLAIMS are checked in the hero.
   skills: ["React", "Node.js", "Redis", "Docker"],
 };
