@@ -1,8 +1,6 @@
 import { Suspense } from "react";
-import { redirect } from "next/navigation";
-import { connection } from "next/server";
 import { logout } from "@/app/auth/actions";
-import { createClient } from "@/lib/supabase/server";
+import { requireConsentedUser } from "@/lib/auth";
 
 export default function DashboardPage() {
   return (
@@ -24,28 +22,17 @@ export default function DashboardPage() {
 }
 
 // Reads the session cookie (request data), so it must sit behind <Suspense>.
+// Candidates without consent are sent to /consent; admins skip it.
 async function UserInfo() {
-  // Mark this as request-time work before Supabase reads the clock (Date.now()).
-  await connection();
-  const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
-  if (!claims) redirect("/login");
-
-  // RLS lets a user read only their own profile row.
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role")
-    .eq("id", claims.sub)
-    .maybeSingle();
+  const user = await requireConsentedUser();
 
   return (
     <>
       <p>
-        Logged in as <strong>{claims.email}</strong>
+        Logged in as <strong>{user.email}</strong>
       </p>
       <p>
-        Role: <strong>{profile?.role ?? "unknown"}</strong>
+        Role: <strong>{user.role}</strong>
       </p>
     </>
   );

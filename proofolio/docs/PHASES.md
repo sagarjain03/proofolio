@@ -32,6 +32,8 @@ flowchart TD
 - [ ] GitHub connect (read only)
 - [ ] Code Agent
 
+> **Note:** every backend route that accepts or processes candidate data (resume, GitHub data, answers, audio, video, code) must check consent on the server, not just the frontend pages. Reject with 403 if the candidate has no consent row for the current consent version.
+
 **Done when:** each skill shows file and line, or "no evidence found".
 
 ## Phase 3: Proof map
