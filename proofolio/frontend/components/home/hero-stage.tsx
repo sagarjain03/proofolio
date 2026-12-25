@@ -1,215 +1,188 @@
-"use client";
+import Image from "next/image";
+import {
+  SAMPLE_CANDIDATE,
+  SAMPLE_CLAIMS,
+  STATUS_LABEL,
+  type ProofStatus,
+  type SampleClaim,
+} from "./sample-data";
+import { StatusIcon } from "./status-badge";
 
-import { AnimatePresence, motion, useInView, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { SAMPLE_CANDIDATE, SAMPLE_CLAIMS, STATUS_LABEL, type SampleClaim } from "./sample-data";
-import { StatusBadge, StatusIcon } from "./status-badge";
+// Soft tints that sit with the illustration: leaf green, butter and peach.
+const TINT: Record<ProofStatus, { card: string; text: string; line: string }> = {
+  verified: { card: "border-[#A6CB90] bg-[#CDE5BC]", text: "text-[#285C36]", line: "#8FBC7A" },
+  unclear: { card: "border-[#EFDDA6] bg-[#FCF2D4]", text: "text-[#7D5A10]", line: "#E2C672" },
+  missing: { card: "border-[#F0CDBD] bg-[#FBE7DD]", text: "text-[#9A4A32]", line: "#E5AC95" },
+};
 
-const STEP_MS = 2600;
-const HOLD_STEPS = 2; // extra steps to hold the finished state before the loop restarts
-const STATUS_TEXT = { verified: "text-verified", unclear: "text-unclear", missing: "text-missing" } as const;
+// Everything in the scene is sized in cqw (1cqw = 1% of the illustration's width), so it
+// scales with the picture and stays in the empty space between the girl and the plant.
+// Line coordinates use the same unit.
+const SCENE: Record<string, { card: string; line: string }> = {
+  React: {
+    card: "left-[49cqw] top-[14cqw]",
+    line: "M69.6 24 C65.5 24 67 17.2 62.5 17.2",
+  },
+  Redis: {
+    card: "left-[91cqw] top-[19cqw]",
+    line: "M87.6 29.6 C90.8 29.6 87.5 22.2 91.5 22.2",
+  },
+  Docker: {
+    card: "left-[51.5cqw] top-[33cqw]",
+    line: "M69.8 33.3 C67 33.3 68 36.2 65 36.2",
+  },
+};
 
-const noopSubscribe = () => () => {};
+// Plain CSS animation, so it runs even before (or without) client JavaScript.
+// One shared loop: the resume pops, each claim appears in turn, all hold, then fade out.
+const LOOP = "12s ease-in-out infinite both";
+const SCENE_CSS = `
+@keyframes proof-resume {
+  0%, 100% { scale: 0.92; }
+  4% { scale: 1.08; }
+  7% { scale: 0.99; }
+  9%, 95% { scale: 1; }
+}${SAMPLE_CLAIMS.map((_, i) => {
+  const start = 9 + i * 10; // % of the loop
+  return `
+@keyframes proof-line-${i} {
+  0%, ${start}% { stroke-dashoffset: 1; opacity: 1; }
+  ${start + 5}%, 94% { stroke-dashoffset: 0; opacity: 1; }
+  98%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes proof-card-${i} {
+  0%, ${start + 4}% { opacity: 0; scale: 0.85; }
+  ${start + 8}% { opacity: 1; scale: 1.04; }
+  ${start + 10}%, 94% { opacity: 1; scale: 1; }
+  98%, 100% { opacity: 0; scale: 0.97; }
+}`;
+}).join("")}`;
 
-type Line = { skill: string; d: string };
-
-// Hero visual: a sample resume in front of a yellow circle. Skills are highlighted one by one,
-// and each draws a line to a chip with its evidence and status.
-export function HeroStage() {
-  // Server render can't know the motion setting; apply it only after hydration.
-  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
-  const prefersReduced = useReducedMotion();
-  const reduceMotion = hydrated && Boolean(prefersReduced);
-
-  const stageRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLElement>(null);
-  const rowRefs = useRef<Record<string, HTMLLIElement | null>>({});
-  const chipRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const inView = useInView(stageRef, { amount: 0.3 });
-
-  // step 0..2 = highlight that claim; 3..(3+HOLD) = all done, holding.
-  const [step, setStep] = useState(0);
-  const [lines, setLines] = useState<Line[]>([]);
-
-  const total = SAMPLE_CLAIMS.length;
-  const playing = !reduceMotion && inView;
-  const doneCount = reduceMotion ? total : Math.min(step + 1, total);
-  const activeSkill = !reduceMotion && step < total ? SAMPLE_CLAIMS[step].skill : null;
-  const visible = SAMPLE_CLAIMS.slice(0, doneCount);
-
-  useEffect(() => {
-    if (!playing) return;
-    const id = setInterval(() => setStep((s) => (s + 1) % (total + HOLD_STEPS)), STEP_MS);
-    return () => clearInterval(id);
-  }, [playing, total]);
-
-  // Lines from the card edge (at the skill's row) to its chip. Desktop only.
-  const measure = useCallback(() => {
-    const stage = stageRef.current;
-    const card = cardRef.current;
-    if (!stage || !card || window.innerWidth < 1024) return setLines([]);
-
-    const s = stage.getBoundingClientRect();
-    const c = card.getBoundingClientRect();
-    const next: Line[] = [];
-    for (const claim of SAMPLE_CLAIMS.slice(0, doneCount)) {
-      const row = rowRefs.current[claim.skill];
-      const chip = chipRefs.current[claim.skill];
-      if (!row || !chip) continue;
-      const r = row.getBoundingClientRect();
-      const ch = chip.getBoundingClientRect();
-      const left = claim.side === "left";
-      const x1 = (left ? c.left - 6 : c.right + 6) - s.left;
-      const y1 = r.top + r.height / 2 - s.top;
-      const x2 = (left ? ch.right + 6 : ch.left - 6) - s.left;
-      const y2 = ch.top + ch.height / 2 - s.top;
-      const mid = (x1 + x2) / 2;
-      next.push({ skill: claim.skill, d: `M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}` });
-    }
-    setLines(next);
-  }, [doneCount]);
-
-  useLayoutEffect(() => {
-    measure();
-    const ro = new ResizeObserver(measure);
-    if (stageRef.current) ro.observe(stageRef.current);
-    window.addEventListener("resize", measure);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", measure);
-    };
-  }, [measure]);
-
-  const chip = (claim: SampleClaim) => (
-    <AnimatePresence key={claim.skill}>
-      {visible.includes(claim) && (
-        <motion.div
-          ref={(el: HTMLDivElement | null) => { chipRefs.current[claim.skill] = el; }}
-          initial={reduceMotion ? false : { opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.3, delay: 0.45 }}
-          onAnimationComplete={measure}
-          className="w-full max-w-60 rounded-xl bg-paper p-3.5 text-ink shadow-[0_18px_40px_-18px_rgba(0,0,0,0.9)]"
-        >
-          <p className="font-display text-lg font-bold leading-none">{claim.skill}</p>
-          <p className="mt-1.5 truncate font-mono text-xs text-ink/60">{claim.chip}</p>
-          <div className="mt-2.5">
-            <StatusBadge status={claim.status} />
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+function Status({ status, icon }: { status: ProofStatus; icon: string }) {
+  return (
+    <span className={`flex items-center gap-[0.35em] whitespace-nowrap font-medium ${TINT[status].text}`}>
+      <StatusIcon status={status} className={icon} />
+      {STATUS_LABEL[status]}
+    </span>
   );
+}
 
-  const left = SAMPLE_CLAIMS.filter((c) => c.side === "left");
-  const right = SAMPLE_CLAIMS.filter((c) => c.side === "right");
-
+function SceneCard({ claim, index }: { claim: SampleClaim; index: number }) {
   return (
     <div
-      ref={stageRef}
-      className="relative isolate flex flex-1 flex-col items-center overflow-hidden px-6 pt-6 lg:grid lg:h-[clamp(300px,52svh,560px)] lg:flex-none lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-14 lg:px-10 lg:pt-2"
+      style={{ animation: `proof-card-${index} ${LOOP}` }}
+      className={`absolute w-[14cqw] rounded-[1.2cqw] border p-[1.1cqw] text-[1.35cqw] leading-[1.9cqw] ${TINT[claim.status].card} ${SCENE[claim.skill].card}`}
     >
-      {/* Yellow circle. Clipped by the stage, so it never adds horizontal scroll. */}
-      <div
-        aria-hidden="true"
-        className="absolute left-1/2 top-2 -z-10 aspect-square w-[min(92vw,520px)] -translate-x-1/2 rounded-full bg-accent lg:top-auto lg:bottom-0 lg:w-[min(600px,46vw,82svh)] lg:translate-y-[38%]"
-      />
+      <p className="mb-[0.2cqw] text-[1.7cqw] font-medium leading-[2.2cqw] text-[#242824]">
+        {claim.skill}
+      </p>
+      <Status status={claim.status} icon="size-[1.2cqw]" />
+    </div>
+  );
+}
 
-      {/* Left chips (desktop) */}
-      <div className="hidden h-full max-h-80 flex-col items-end justify-around lg:flex">{left.map(chip)}</div>
+// Sample resume with the result for each skill.
+function ProofScene() {
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 hidden xl:block"
+    >
+      <style href="proof-scene" precedence="default">
+        {SCENE_CSS}
+      </style>
 
-      {/* Resume card */}
-      <article
-        ref={cardRef}
-        aria-label="Sample resume"
-        className="relative w-full max-w-72 -rotate-2 rounded-lg bg-paper px-6 py-5 text-ink shadow-[0_30px_60px_-25px_rgba(0,0,0,0.85)]"
+      <svg
+        viewBox="0 0 100 100"
+        className="absolute left-0 top-0 size-[100cqw]"
+        fill="none"
       >
-        <span className="inline-block rounded-full border border-ink/30 px-2 py-0.5 text-[11px] font-semibold text-ink/70">
-          Sample
-        </span>
-        <p className="mt-2 font-display text-2xl font-bold tracking-tight">{SAMPLE_CANDIDATE.name}</p>
-        <p className="text-sm text-ink/60">{SAMPLE_CANDIDATE.role}</p>
+        {SAMPLE_CLAIMS.map((claim, i) => (
+          <path
+            key={claim.skill}
+            d={SCENE[claim.skill].line}
+            pathLength={1}
+            stroke={TINT[claim.status].line}
+            strokeWidth={0.28}
+            strokeDasharray="1 2"
+            style={{ animation: `proof-line-${i} ${LOOP}` }}
+          />
+        ))}
+      </svg>
 
-        <div className="mt-4 border-t border-ink/15 pt-3">
-          <p className="text-xs font-bold text-ink/80">Skills</p>
-          <ul className="mt-2 flex flex-col gap-1">
-            {SAMPLE_CANDIDATE.skills.map((skill) => {
-              const claim = visible.find((c) => c.skill === skill);
-              return (
-                <li key={skill} ref={(el) => { rowRefs.current[skill] = el; }} className="flex items-center justify-between gap-3">
-                  <span className="relative px-1.5 py-0.5 text-base font-medium">
-                    <motion.span
-                      aria-hidden="true"
-                      className="absolute inset-0 origin-left rounded-sm bg-accent"
-                      initial={false}
-                      animate={{ scaleX: skill === activeSkill ? 1 : 0 }}
-                      transition={{ duration: 0.4, ease: [0.65, 0, 0.35, 1] }}
-                    />
-                    <span className="relative">{skill}</span>
-                  </span>
-                  {claim && (
-                    <span className={`inline-flex items-center gap-1 text-xs font-semibold ${STATUS_TEXT[claim.status]}`}>
-                      <StatusIcon status={claim.status} className="size-3" />
-                      <span className="sr-only">{STATUS_LABEL[claim.status]}</span>
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+      <div
+        style={{ animation: `proof-resume ${LOOP}` }}
+        className="absolute left-[69cqw] top-[14cqw] w-[19cqw] -rotate-2 overflow-hidden rounded-[1.2cqw] border border-[#D3E0CB] bg-white shadow-[0_1.2cqw_3cqw_rgba(73,99,68,0.18)]"
+      >
+        <div className="bg-[#DDEBD3] px-[1.3cqw] py-[1.4cqw]">
+          <p className="text-[2cqw] font-medium leading-[2.4cqw] text-[#242824]">
+            {SAMPLE_CANDIDATE.name}
+          </p>
+          <p className="mt-[0.2cqw] whitespace-nowrap text-[1.35cqw] leading-[1.8cqw] text-[#496344]">
+            {SAMPLE_CANDIDATE.role}
+          </p>
         </div>
-      </article>
+        <ul className="px-[1.3cqw] py-[1cqw]">
+          {SAMPLE_CANDIDATE.skills.map((skill) => {
+            const index = SAMPLE_CLAIMS.findIndex((c) => c.skill === skill);
+            const claim = SAMPLE_CLAIMS[index];
+            return (
+              <li
+                key={skill}
+                className="flex h-[3.1cqw] items-center justify-between text-[1.55cqw] text-[#242824]"
+              >
+                {skill}
+                {claim && (
+                  <span
+                    style={{ animation: `proof-card-${index} ${LOOP}` }}
+                    className={`grid size-[2.1cqw] place-items-center rounded-full border ${TINT[claim.status].card} ${TINT[claim.status].text}`}
+                  >
+                    <StatusIcon status={claim.status} className="size-[1.2cqw]" />
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
 
-      {/* Right chips (desktop) */}
-      <div className="hidden h-full max-h-80 flex-col items-start justify-around lg:flex">{right.map(chip)}</div>
+      {SAMPLE_CLAIMS.map((claim, i) => (
+        <SceneCard key={claim.skill} claim={claim} index={i} />
+      ))}
+    </div>
+  );
+}
 
-      {/* Chips below the card (mobile and tablet) */}
-      <div className="relative mt-6 grid w-full max-w-md gap-3 sm:grid-cols-3 sm:max-w-3xl lg:hidden">
+export function HeroStage() {
+  return (
+    <div className="relative mx-auto w-full max-w-[900px]">
+
+      {/* Illustration, with the animated proof scene in its empty area */}
+      <div className="@container relative aspect-[1.2/1] w-full">
+        <Image
+          src="/girl_illustration.png"
+          alt="A developer working at her laptop"
+          fill
+          priority
+          sizes="(max-width: 768px) 100vw, 55vw"
+          className="object-contain"
+        />
+        <ProofScene />
+      </div>
+
+      {/* Smaller screens: cards below the illustration */}
+      <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3 xl:hidden">
         {SAMPLE_CLAIMS.map((claim) => (
-          <div key={claim.skill} className={visible.includes(claim) ? "" : "invisible"}>
-            <div className="rounded-xl bg-paper p-3.5 text-ink">
-              <p className="font-display text-lg font-bold leading-none">{claim.skill}</p>
-              <p className="mt-1.5 truncate font-mono text-xs text-ink/60">{claim.chip}</p>
-              <div className="mt-2.5">
-                <StatusBadge status={claim.status} />
-              </div>
-            </div>
+          <div
+            key={claim.skill}
+            className={`rounded-xl border p-3 text-xs ${TINT[claim.status].card}`}
+          >
+            <p className="mb-1 text-sm font-medium text-[#242824]">{claim.skill}</p>
+            <Status status={claim.status} icon="size-3" />
           </div>
         ))}
       </div>
 
-      {/* Connector lines: inside the stage only, so they can't reach the headline or buttons. */}
-      <svg aria-hidden="true" className="pointer-events-none absolute inset-0 hidden size-full lg:block">
-        {lines.map((line) => (
-          <g key={line.skill}>
-            <motion.path
-              d={line.d}
-              fill="none"
-              stroke="var(--color-ink)"
-              strokeWidth={6}
-              strokeLinecap="round"
-              initial={{ pathLength: 0 }}
-              animate={{ pathLength: 1 }}
-              transition={{ duration: 0.45, ease: "easeInOut" }}
-            />
-            <motion.path
-              d={line.d}
-              fill="none"
-              stroke="var(--color-paper)"
-              strokeWidth={2}
-              strokeLinecap="round"
-              initial={{ pathLength: 0 }}
-              animate={{ pathLength: 1 }}
-              transition={{ duration: 0.45, ease: "easeInOut" }}
-            />
-          </g>
-        ))}
-      </svg>
-
-      <p className="sr-only" aria-live="polite">
-        {visible.map((c) => `${c.skill}: ${c.chip}`).join(". ")}
-      </p>
     </div>
   );
 }
