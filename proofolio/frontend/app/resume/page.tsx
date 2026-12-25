@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { requireConsentedUser } from "@/lib/auth";
-import { ResumeUploader } from "./resume-uploader";
+import { ResumeWorkspace } from "./resume-workspace";
 
 export default function ResumePage() {
   return (
@@ -27,5 +27,5 @@ export default function ResumePage() {
 async function CandidateGate() {
   const user = await requireConsentedUser();
   if (user.role !== "candidate") redirect("/dashboard");
-  return <ResumeUploader />;
+  return <ResumeWorkspace />;
 }

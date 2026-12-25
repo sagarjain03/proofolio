@@ -10,6 +10,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
 const resumeSchema = z
   .object({
     file_name: z.string(),
+    candidate_name: z.string().nullable(),
     page_count: z.number(),
     size_bytes: z.number(),
     preview: z.string(),
@@ -17,6 +18,7 @@ const resumeSchema = z
   })
   .transform((r) => ({
     fileName: r.file_name,
+    candidateName: r.candidate_name,
     pageCount: r.page_count,
     sizeBytes: r.size_bytes,
     preview: r.preview,
@@ -25,8 +27,9 @@ const resumeSchema = z
 
 type Resume = z.infer<typeof resumeSchema>;
 
-export function ResumeUploader() {
+export function ResumeUploader({ onUploaded }: { onUploaded?: () => void }) {
   const [resume, setResume] = useState<Resume | null>(null);
+  const [name, setName] = useState("");
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +44,7 @@ export function ResumeUploader() {
         if (res.ok) {
           const parsed = resumeSchema.safeParse(await res.json());
           setResume(parsed.success ? parsed.data : null);
+          if (parsed.success && parsed.data.candidateName) setName(parsed.data.candidateName);
         } else if (res.status !== 404) {
           setError(await readApiError(res));
         }
@@ -66,18 +70,24 @@ export function ResumeUploader() {
       return setError("Only PDF files are allowed.");
     }
     if (file.size > MAX_BYTES) return setError("File is larger than 5 MB.");
+    if (name.trim().length < 2) return setError("Enter your name as on the resume.");
 
     setUploading(true);
     try {
       const res = await apiFetch("/resume", {
         method: "POST",
-        headers: { "Content-Type": "application/pdf", "X-File-Name": encodeURIComponent(file.name) },
+        headers: {
+          "Content-Type": "application/pdf",
+          "X-File-Name": encodeURIComponent(file.name),
+          "X-Candidate-Name": encodeURIComponent(name.trim()),
+        },
         body: file,
       });
       if (!res.ok) return setError(await readApiError(res));
       const parsed = resumeSchema.safeParse(await res.json());
       if (!parsed.success) return setError("Unexpected response from the server.");
       setResume(parsed.data);
+      onUploaded?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed. Try again.");
     } finally {
@@ -88,6 +98,23 @@ export function ResumeUploader() {
   return (
     <div className="mt-8 flex flex-col gap-8">
       <form onSubmit={handleSubmit} className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-6 dark:border-zinc-800">
+        <label className="flex flex-col gap-2 text-sm font-medium">
+          Name as on resume
+          <input
+            type="text"
+            name="candidateName"
+            required
+            minLength={2}
+            maxLength={100}
+            autoComplete="name"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            className="rounded border border-zinc-300 px-3 py-2 font-normal dark:border-zinc-700 dark:bg-zinc-900"
+          />
+          <span className="text-xs font-normal text-zinc-500">
+            We remove your name, email, phone and links before any AI reads your resume.
+          </span>
+        </label>
         <label className="flex flex-col gap-2 text-sm font-medium">
           {resume ? "Replace your resume (PDF, max 5 MB, 10 pages)" : "Your resume (PDF, max 5 MB, 10 pages)"}
           <input

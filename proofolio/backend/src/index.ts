@@ -4,6 +4,7 @@ import { z } from "zod";
 import { env } from "./env.js";
 import { getAuth, requireAuth } from "./auth.js";
 import { resumeRouter } from "./resume.js";
+import { claimsRouter } from "./claims.js";
 
 const app = express();
 app.use(cors({ origin: "http://localhost:3000" }));
@@ -42,6 +43,7 @@ app.get("/me", requireAuth, async (_req, res) => {
 });
 
 app.use("/resume", resumeRouter);
+app.use("/claims", claimsRouter);
 
 // Last: turn errors into JSON. Logs only the message, never request data or keys.
 const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {

@@ -35,8 +35,33 @@ const fileNameSchema = z
       .transform((s) => s.replace(/[\\/\u0000-\u001f]/g, "_")),
   );
 
+// Name as on the resume; used only to remove it before AI sees the text.
+const candidateNameSchema = z
+  .string()
+  .min(1)
+  .max(400)
+  .transform((s, ctx) => {
+    try {
+      return decodeURIComponent(s);
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Invalid name" });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z
+      .string()
+      .trim()
+      .min(2, "Enter your name as on the resume.")
+      .max(100, "Name is too long.")
+      .regex(/^[\p{L}\s.'-]+$/u, "Name can have letters, spaces and . ' - only."),
+  );
+
+const RESUME_COLUMNS = "file_name, candidate_name, page_count, size_bytes, extracted_text, updated_at";
+
 const resumeRowSchema = z.object({
   file_name: z.string(),
+  candidate_name: z.string().nullable(),
   page_count: z.number(),
   size_bytes: z.number(),
   extracted_text: z.string(),
@@ -81,6 +106,7 @@ async function readPdf(bytes: Buffer) {
 function toResponse(row: z.infer<typeof resumeRowSchema>) {
   return {
     file_name: row.file_name,
+    candidate_name: row.candidate_name,
     page_count: row.page_count,
     size_bytes: row.size_bytes,
     preview: row.extracted_text.slice(0, PREVIEW_CHARS),
@@ -95,7 +121,7 @@ resumeRouter.get("/", requireAuth, requireConsent, async (_req, res) => {
   const { user, supabase } = getAuth(res);
   const { data, error } = await supabase
     .from("resumes")
-    .select("file_name, page_count, size_bytes, extracted_text, updated_at")
+    .select(RESUME_COLUMNS)
     .eq("user_id", user.id)
     .maybeSingle();
 
@@ -131,6 +157,11 @@ resumeRouter.post(
       res.status(400).json({ error: name.error.issues[0]?.message ?? "Invalid file name" });
       return;
     }
+    const candidateName = candidateNameSchema.safeParse(req.get("x-candidate-name"));
+    if (!candidateName.success) {
+      res.status(400).json({ error: candidateName.error.issues[0]?.message ?? "Enter your name as on the resume." });
+      return;
+    }
 
     const bytes: Buffer = req.body;
     let parsed;
@@ -161,6 +192,7 @@ resumeRouter.post(
           user_id: user.id,
           file_path: filePath,
           file_name: name.data,
+          candidate_name: candidateName.data,
           size_bytes: bytes.length,
           page_count: parsed.pageCount,
           extracted_text: parsed.text,
@@ -168,7 +200,7 @@ resumeRouter.post(
         },
         { onConflict: "user_id" },
       )
-      .select("file_name, page_count, size_bytes, extracted_text, updated_at")
+      .select(RESUME_COLUMNS)
       .single();
 
     const row = resumeRowSchema.safeParse(data);
