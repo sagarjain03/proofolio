@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { logout } from "@/app/auth/actions";
 import { requireConsentedUser } from "@/lib/auth";
@@ -34,6 +35,11 @@ async function UserInfo() {
       <p>
         Role: <strong>{user.role}</strong>
       </p>
+      {user.role === "candidate" && (
+        <Link href="/resume" className="rounded bg-black px-4 py-2 text-white dark:bg-white dark:text-black">
+          Upload resume
+        </Link>
+      )}
     </>
   );
 }

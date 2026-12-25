@@ -21,9 +21,8 @@ flowchart TD
 - [ ] Supabase project, tables, login
 - [ ] Candidate and admin roles
 - [ ] Consent screen
-- [ ] First deploy (Vercel and Render)
 
-**Done when:** a user can log in and give consent on the live link.
+**Done when:** a user can log in and give consent locally. (Deploy moved to Phase 9.)
 
 ## Phase 2: Code evidence
 - [ ] Resume upload and text extraction
@@ -74,6 +73,7 @@ flowchart TD
 **Done when:** claimed features are matched to timestamps.
 
 ## Phase 9: Polish and launch
+- [ ] First deploy (Vercel and Render)
 - [ ] Animations, report share
 - [ ] Error and rate-limit handling
 - [ ] Full end-to-end test

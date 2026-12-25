@@ -1,8 +1,9 @@
-import express from "express";
+import express, { type ErrorRequestHandler } from "express";
 import cors from "cors";
 import { z } from "zod";
 import { env } from "./env.js";
 import { getAuth, requireAuth } from "./auth.js";
+import { resumeRouter } from "./resume.js";
 
 const app = express();
 app.use(cors({ origin: "http://localhost:3000" }));
@@ -39,5 +40,19 @@ app.get("/me", requireAuth, async (_req, res) => {
 
   res.json({ id: user.id, email: user.email, role: profile.data.role });
 });
+
+app.use("/resume", resumeRouter);
+
+// Last: turn errors into JSON. Logs only the message, never request data or keys.
+const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+  const type = typeof err === "object" && err !== null && "type" in err ? err.type : undefined;
+  if (type === "entity.too.large") {
+    res.status(413).json({ error: "File is larger than 5 MB." });
+    return;
+  }
+  console.error("Unhandled error:", err instanceof Error ? err.message : "unknown");
+  res.status(500).json({ error: "Something went wrong" });
+};
+app.use(errorHandler);
 
 app.listen(env.PORT, () => console.log(`Backend on port ${env.PORT}`));

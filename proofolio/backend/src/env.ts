@@ -5,6 +5,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   SUPABASE_URL: z.url(),
   SUPABASE_PUBLISHABLE_KEY: z.string().min(1),
+  // Backend only. Bypasses RLS. Never log it or send it to the frontend.
+  SUPABASE_SECRET_KEY: z.string().min(1),
 });
 
 const parsed = envSchema.safeParse(process.env);
