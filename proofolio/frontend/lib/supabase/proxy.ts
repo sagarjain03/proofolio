@@ -1,7 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { SESSION_ONLY_COOKIE, withRememberChoice } from "./session-cookies";
 
-const PROTECTED_PATHS = ["/dashboard", "/consent", "/resume", "/github"];
+const PROTECTED_PATHS = ["/dashboard", "/consent", "/resume", "/github", "/reset-password"];
 const AUTH_PAGES = ["/login", "/signup"];
 
 // Refreshes the Supabase session cookie and guards pages by login state.
@@ -17,12 +18,13 @@ export async function updateSession(request: NextRequest) {
           return request.cookies.getAll();
         },
         setAll(cookiesToSet, headers) {
+          const sessionOnly = request.cookies.has(SESSION_ONLY_COOKIE);
           cookiesToSet.forEach(({ name, value }) =>
             request.cookies.set(name, value),
           );
           response = NextResponse.next({ request });
           cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options),
+            response.cookies.set(name, value, withRememberChoice(options, sessionOnly)),
           );
           Object.entries(headers).forEach(([key, value]) =>
             response.headers.set(key, value),

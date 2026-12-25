@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { SESSION_ONLY_COOKIE, withRememberChoice } from "./session-cookies";
 
 // Supabase client for Server Components, Server Actions and Route Handlers.
 // Create a new one per request; never share it.
@@ -15,9 +16,10 @@ export async function createClient() {
           return cookieStore.getAll();
         },
         setAll(cookiesToSet) {
+          const sessionOnly = cookieStore.has(SESSION_ONLY_COOKIE);
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options),
+              cookieStore.set(name, value, withRememberChoice(options, sessionOnly)),
             );
           } catch {
             // Called from a Server Component, where cookies are read-only.
